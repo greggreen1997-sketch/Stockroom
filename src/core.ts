@@ -1,4 +1,4 @@
-export const VERSION = '0.3.0';
+export const VERSION = '0.3.1';
 export const SCHEMA = 1;
 export const SCALE = 1000; // fixed-point inventory quantities, up to 3 decimal places
 export const DEFAULT_MODULES = ['health','categories','meals'] as const;
@@ -121,4 +121,14 @@ export function queueMealShortages(d:Data,id:string,servings:number,selectedOpti
   else list.lines.push({id:uid(),productId:n.productId,name,planned:n.missing,actual:0,checked:false});
  }
  return {...d,lists:existing?d.lists.map(l=>l.id===existing.id?list:l):[...d.lists,list]};
+}
+
+/** Save one ingredient into the unsaved recipe draft; never changes inventory. */
+export function stageIngredient(d:Data,r:Recipe,i:Ingredient):Recipe{
+ const product=i.productId===null?undefined:d.products.find(p=>p.id===i.productId);
+ if(i.productId!==null&&!product)throw Error('Choose an inventory product.');
+ const name=product?.name??i.name.trim(),amount=quantity(i.quantity);
+ if(!name||amount<=0)throw Error('Enter an ingredient name and a positive quantity.');
+ const clean:Ingredient={id:i.id,productId:i.productId,name,quantity:amount,optional:i.optional,...(product?{}:{unit:i.unit?.trim()??''})};
+ return {...r,ingredients:r.ingredients.some(x=>x.id===i.id)?r.ingredients.map(x=>x.id===i.id?clean:x):[...r.ingredients,clean]};
 }

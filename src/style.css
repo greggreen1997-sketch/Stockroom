@@ -46,3 +46,23 @@ textarea:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .fields .meal-check{display:flex;align-items:center;gap:10px;color:var(--white);min-height:44px}
 .fields .meal-check input{flex-shrink:0}
 @media(max-height:740px){.app.home-app{padding-top:calc(env(safe-area-inset-top,0px) + 20px)}}
+
+/* Recipe editor: one entry panel at the top, completed ingredients are compact rows. */
+.ingredient-section{gap:10px}
+.ingredient-section h2{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.ingredient-count{display:inline;color:var(--silver);font-weight:400}
+.ingredient-active{scroll-margin-top:calc(env(safe-area-inset-top,0px) + 26px);animation:ingredient-in var(--expand) ease-out}
+.ingredient-actions{display:grid;grid-template-columns:1fr 1.4fr;gap:8px}
+.ingredient-list{display:grid;gap:0}
+.ingredient-list:empty{display:none}
+.ingredient-row{display:flex;align-items:center;gap:2px;border-bottom:1px solid var(--steel);min-height:48px}
+.ingredient-row:last-child{border-bottom:0}
+.ingredient-label{display:flex;align-items:center;flex:1;min-width:0;gap:7px;padding:6px 0;text-align:left;background:none;border:0}
+.ingredient-label>span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
+.ingredient-label strong{font-size:14px;font-weight:600}
+.ingredient-label small{font-size:11px}
+.ingredient-amount{font-size:12px;font-weight:600;color:var(--blue);max-width:42%;text-align:right;overflow-wrap:anywhere}
+.ingredient-label svg{color:var(--silver);width:16px;height:16px}
+.ingredient-remove{display:grid;place-items:center;width:44px;min-width:44px;min-height:44px;background:none;border:0;padding:0;color:var(--red)}
+.ingredient-remove svg{width:16px;height:16px}
+@keyframes ingredient-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
