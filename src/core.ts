@@ -1,4 +1,4 @@
-export const VERSION = '0.1.0';
+export const VERSION = '0.2.0';
 export const SCHEMA = 1;
 export const SCALE = 1000; // fixed-point inventory quantities, up to 3 decimal places
 export const DEFAULT_MODULES = ['health','categories','meals'] as const;
@@ -11,7 +11,7 @@ export type ShoppingLine = {id:string; productId:string|null; name:string; plann
 export type ShoppingList = {id:string; householdId:string; name:string; lines:ShoppingLine[]};
 export type Change = {productId:string; name:string; before:number; after:number};
 export type Event = {id:string; householdId:string; actorId:string; timestamp:string; type:'stock'|'meal'|'shopping'|'undo'; label:string; changes:Change[]; reverses?:string};
-export type Data = {schema:1; householdId:string; actorId:string; categories:Category[]; products:Product[]; recipes:Recipe[]; lists:ShoppingList[]; events:Event[]; modules:Module[]};
+export type Data = {schema:1; householdId:string; actorId:string; categories:Category[]; products:Product[]; recipes:Recipe[]; lists:ShoppingList[]; events:Event[]; modules:Module[]; expiryWarningDays?:number};
 export const uid=()=>globalThis.crypto.randomUUID();
 export function quantity(n:number):number {if(!Number.isFinite(n)||n<0||n>1e9||Math.abs(n*SCALE-Math.round(n*SCALE))>0.0001)throw Error('Use a non-negative quantity with up to three decimal places.');return Math.round(n*SCALE)/SCALE;}
 export const add=(a:number,b:number)=>quantity((Math.round(a*SCALE)+Math.round(b*SCALE))/SCALE);
@@ -41,7 +41,31 @@ export function validate(value:unknown):Data {
  if(!Array.isArray(d.events)||!d.events.every(e=>scoped(e)&&nonempty(e.actorId)&&str(e.timestamp)&&Number.isFinite(Date.parse(e.timestamp))&&['stock','meal','shopping','undo'].includes(e.type)&&str(e.label)&&(e.reverses===undefined||str(e.reverses))&&Array.isArray(e.changes)&&e.changes.length>0&&e.changes.every(c=>obj(c)&&nonempty(c.productId)&&str(c.name)&&validQty(c.before)&&validQty(c.after))&&new Set(e.changes.map(c=>c.productId)).size===e.changes.length)||!unique(d.events))throw Error('Invalid activity history.');
  const reversed=d.events.filter(e=>e.reverses);if(new Set(reversed.map(e=>e.reverses)).size!==reversed.length||reversed.some(e=>e.type!=='undo'||!d.events.some(x=>x.id===e.reverses&&x.type!=='undo')))throw Error('Invalid undo history.');
  if(!Array.isArray(d.modules)||d.modules.some(x=>!DEFAULT_MODULES.includes(x))||new Set(d.modules).size!==d.modules.length)throw Error('Invalid dashboard settings.');
+ if(d.expiryWarningDays!==undefined&&(!Number.isInteger(d.expiryWarningDays)||d.expiryWarningDays<0||d.expiryWarningDays>30))throw Error('Invalid expiry warning period.');
  return structuredClone(d);
 }
 export function exportBackup(d:Data){return JSON.stringify({app:'Stockroom',version:VERSION,exportedAt:new Date().toISOString(),data:validate(d)},null,2);}
 export function parseBackup(text:string):Data {const b:unknown=JSON.parse(text);if(!obj(b)||b.app!=='Stockroom')throw Error('Not a Stockroom backup.');return validate(b.data);}
+
+export const DEFAULT_EXPIRY_WARNING_DAYS=3;
+export function localDate(date=new Date()):string{return [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');}
+function calendarDay(value:string):number|null {
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return null;
+ const time=Date.parse(value+'T00:00:00Z');
+ return Number.isFinite(time)&&new Date(time).toISOString().slice(0,10)===value?time/86400000:null;
+}
+export function expiryAlerts(products:Product[],warningDays=DEFAULT_EXPIRY_WARNING_DAYS,today=localDate()){
+ const now=calendarDay(today);if(now===null)throw Error('Invalid calendar date.');
+ return products.flatMap(p=>{
+  const day=calendarDay(p.expiry);if(p.quantity<=0||day===null)return [];
+  const remaining=day-now;
+  return remaining<=warningDays?[{product:p,remaining}]:[];
+ }).sort((a,b)=>a.remaining-b.remaining||a.product.name.localeCompare(b.product.name));
+}
+export function reorderCategory(d:Data,id:string,target:number):Data{
+ const from=d.categories.findIndex(c=>c.id===id);
+ if(from<0||!Number.isInteger(target)||target<0||target>=d.categories.length)throw Error('Invalid category order.');
+ if(from===target)return d;
+ const categories=[...d.categories];const [item]=categories.splice(from,1);categories.splice(target,0,item);
+ return {...d,categories};
+}
