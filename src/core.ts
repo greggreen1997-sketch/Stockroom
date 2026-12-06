@@ -99,7 +99,7 @@ export function mealPlan(d:Data,r:Recipe,servings=r.servings,selectedOptional:st
  const tracked=needs.filter(n=>n.productId!==null),extras=needs.filter(n=>n.productId===null);
  return {needs,tracked,extras,shortages:tracked.filter(n=>n.missing>0),ready:tracked.every(n=>n.missing===0)&&extras.length===0};
 }
-export function cookMeal(d:Data,id:string,servings:number,selectedOptional:string[],confirmedExtras:boolean,operationId=uid()):Data{
+export function cookMeal(d:Data,id:string,servings:number,selectedOptional:string[],confirmedExtras:boolean,operationId:string=uid()):Data{
  if(d.events.some(e=>e.id===operationId))return d;
  const r=d.recipes.find(r=>r.id===id);if(!r)throw Error('Recipe not found.');
  const plan=mealPlan(d,r,servings,selectedOptional);
