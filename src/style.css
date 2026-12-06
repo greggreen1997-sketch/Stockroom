@@ -66,3 +66,21 @@ textarea:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .ingredient-remove{display:grid;place-items:center;width:44px;min-width:44px;min-height:44px;background:none;border:0;padding:0;color:var(--red)}
 .ingredient-remove svg{width:16px;height:16px}
 @keyframes ingredient-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
+
+/* Shopping: compact planning rows and large collection targets. */
+.shop-list-actions{display:flex;gap:6px}.shop-list-actions .square{width:44px}
+.shop-plan-row,.shop-check-row{display:flex;align-items:center;gap:5px;min-height:54px;border-bottom:1px solid var(--steel);padding:5px 0}
+.shop-plan-row:last-child,.shop-check-row:last-child{border-bottom:0}
+.shop-plan-row>span{flex:1;min-width:0;overflow-wrap:anywhere}.shop-plan-row strong,.shop-check strong{font-size:14px}
+.shop-plan-row .square{width:38px;min-width:38px}.shop-plan-row .ingredient-remove{width:36px;min-width:36px}
+.shop-qty{min-width:36px;max-width:100px;padding:4px;white-space:normal;overflow-wrap:anywhere;background:none;border:0;color:var(--blue);display:flex;align-items:center;justify-content:center;gap:4px;font-size:13px}
+.shop-qty svg{width:14px;height:14px}
+.shop-check{background:none;border:0;padding:8px 0;display:flex;align-items:center;gap:10px;flex:1;text-align:left;min-width:0;min-height:58px}
+.shop-check>span:last-child{min-width:0;overflow-wrap:anywhere}
+.check-square{height:30px;width:30px;flex-shrink:0;border:2px solid var(--silver);border-radius:var(--sm);display:grid;place-items:center}
+.collected .check-square{background:var(--blue);border-color:var(--blue);color:var(--black)}
+.collected .shop-check strong{color:var(--silver)}
+.shop-progress{display:flex;align-items:center;gap:14px}.shop-progress .ring{width:100px}.shop-progress .ring b{font-size:22px}
+.shop-connection{display:flex;align-items:center;gap:6px}.shop-connection svg{width:16px;height:16px;color:var(--blue)}
+.shop-success{display:grid;gap:16px;text-align:center;justify-items:center}.shop-success>svg{width:48px;height:48px;color:var(--green)}.shop-success .meal-filters{width:100%}
+@media(max-width:360px){.shop-plan-row{gap:3px}.shop-plan-row .square{width:32px;min-width:32px}.shop-plan-row .ingredient-remove{min-width:32px;width:32px}}

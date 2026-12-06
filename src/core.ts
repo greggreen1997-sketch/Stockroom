@@ -1,4 +1,4 @@
-export const VERSION = '0.3.2';
+export const VERSION = '0.4.0';
 export const SCHEMA = 1;
 export const SCALE = 1000; // fixed-point inventory quantities, up to 3 decimal places
 export const DEFAULT_MODULES = ['health','categories','meals'] as const;
@@ -38,7 +38,7 @@ export function validate(value:unknown):Data {
  const productIds=new Set(d.products.map(p=>p.id));
  if(!Array.isArray(d.recipes)||!d.recipes.every(r=>scoped(r)&&nonempty(r.name)&&Number.isInteger(r.servings)&&r.servings>0&&str(r.notes)&&Array.isArray(r.ingredients)&&r.ingredients.every(i=>obj(i)&&nonempty(i.id)&&nonempty(i.name)&&(i.productId===null||productIds.has(i.productId))&&validQty(i.quantity)&&i.quantity>0&&typeof i.optional==='boolean'&&(i.unit===undefined||str(i.unit))&&(i.source===undefined||(i.productId===null&&['auto','separate'].includes(i.source))))&&unique(r.ingredients))||!unique(d.recipes))throw Error('Invalid recipes.');
  if(!Array.isArray(d.lists)||!d.lists.every(l=>scoped(l)&&nonempty(l.name)&&Array.isArray(l.lines)&&l.lines.every(i=>obj(i)&&nonempty(i.id)&&nonempty(i.name)&&(i.productId===null||productIds.has(i.productId))&&validQty(i.planned)&&i.planned>0&&validQty(i.actual)&&typeof i.checked==='boolean')&&unique(l.lines))||!unique(d.lists))throw Error('Invalid shopping lists.');
- if(!Array.isArray(d.events)||!d.events.every(e=>scoped(e)&&nonempty(e.actorId)&&str(e.timestamp)&&Number.isFinite(Date.parse(e.timestamp))&&['stock','meal','shopping','undo'].includes(e.type)&&str(e.label)&&(e.reverses===undefined||str(e.reverses))&&Array.isArray(e.changes)&&(e.changes.length>0||e.type==='meal')&&e.changes.every(c=>obj(c)&&nonempty(c.productId)&&str(c.name)&&validQty(c.before)&&validQty(c.after))&&new Set(e.changes.map(c=>c.productId)).size===e.changes.length)||!unique(d.events))throw Error('Invalid activity history.');
+ if(!Array.isArray(d.events)||!d.events.every(e=>scoped(e)&&nonempty(e.actorId)&&str(e.timestamp)&&Number.isFinite(Date.parse(e.timestamp))&&['stock','meal','shopping','undo'].includes(e.type)&&str(e.label)&&(e.reverses===undefined||str(e.reverses))&&Array.isArray(e.changes)&&(e.changes.length>0||e.type==='meal'||e.type==='shopping')&&e.changes.every(c=>obj(c)&&nonempty(c.productId)&&str(c.name)&&validQty(c.before)&&validQty(c.after))&&new Set(e.changes.map(c=>c.productId)).size===e.changes.length)||!unique(d.events))throw Error('Invalid activity history.');
  const reversed=d.events.filter(e=>e.reverses);if(new Set(reversed.map(e=>e.reverses)).size!==reversed.length||reversed.some(e=>e.type!=='undo'||!d.events.some(x=>x.id===e.reverses&&x.type!=='undo')))throw Error('Invalid undo history.');
  if(!Array.isArray(d.modules)||d.modules.some(x=>!DEFAULT_MODULES.includes(x))||new Set(d.modules).size!==d.modules.length)throw Error('Invalid dashboard settings.');
  if(d.expiryWarningDays!==undefined&&(!Number.isInteger(d.expiryWarningDays)||d.expiryWarningDays<0||d.expiryWarningDays>30))throw Error('Invalid expiry warning period.');
@@ -145,4 +145,67 @@ export function stageIngredient(d:Data,r:Recipe,i:Ingredient):Recipe{
  if(!name||amount<=0)throw Error('Enter an ingredient name and a positive quantity.');
  const clean:Ingredient={id:i.id,productId:i.productId,name,quantity:amount,optional:i.optional,...(product?{}:{unit:i.unit?.trim()??'',source:i.source==='auto'?'auto':'separate'})};
  return {...r,ingredients:r.ingredients.some(x=>x.id===i.id)?r.ingredients.map(x=>x.id===i.id?clean:x):[...r.ingredients,clean]};
+}
+
+export function putShoppingList(d:Data,id:string,name:string):Data{
+ name=name.trim();if(!name)throw Error('Enter a list name.');
+ if(d.lists.some(l=>l.id!==id&&l.name.toLowerCase()===name.toLowerCase()))throw Error('A list with that name already exists.');
+ const old=d.lists.find(l=>l.id===id);
+ return {...d,lists:old?d.lists.map(l=>l.id===id?{...l,name}:l):[...d.lists,{id,householdId:d.householdId,name,lines:[]}]};
+}
+function changeList(d:Data,id:string,fn:(l:ShoppingList)=>ShoppingList):Data{
+ const list=d.lists.find(l=>l.id===id);if(!list)throw Error('Shopping list not found.');
+ return {...d,lists:d.lists.map(l=>l.id===id?fn(l):l)};
+}
+export function addShoppingItem(d:Data,listId:string,productId:string|null,name:string,amount:number):Data{
+ amount=quantity(amount);const p=productId===null?undefined:d.products.find(p=>p.id===productId);
+ if(productId!==null&&!p)throw Error('Choose an inventory product.');
+ name=p?.name??name.trim();if(!name||amount<=0)throw Error('Enter an item and positive quantity.');
+ return changeList(d,listId,l=>{
+  const old=l.lines.find(i=>!i.checked&&(productId!==null?i.productId===productId:i.productId===null&&i.name.trim().toLowerCase()===name.toLowerCase()));
+  return {...l,lines:old?l.lines.map(i=>i.id===old.id?{...i,planned:add(i.planned,amount)}:i):[...l.lines,{id:uid(),productId,name,planned:amount,actual:0,checked:false}]};
+ });
+}
+export function editShoppingLine(d:Data,listId:string,lineId:string,patch:{planned?:number;actual?:number;checked?:boolean}):Data{
+ return changeList(d,listId,l=>{
+  const i=l.lines.find(i=>i.id===lineId);if(!i)throw Error('Shopping item not found.');
+  const planned=quantity(patch.planned??i.planned),checked=patch.checked??i.checked;
+  if(planned<=0)throw Error('Enter a positive planned quantity.');
+  if(i.checked&&patch.planned!==undefined)throw Error('Uncollect this item before changing its planned quantity.');
+  const actual=checked?quantity(patch.actual??(i.checked?i.actual:planned)):0;
+  if(checked&&actual<=0)throw Error('Enter a positive purchased quantity.');
+  return {...l,lines:l.lines.map(x=>x.id===lineId?{...i,planned,actual,checked}:x)};
+ });
+}
+export function removeShoppingLine(d:Data,listId:string,lineId:string):Data{return changeList(d,listId,l=>({...l,lines:l.lines.filter(i=>i.id!==lineId)}))}
+export function stockSuggestions(d:Data){
+ return d.products.filter(p=>status(p)!=='in').map(p=>{
+  const target=Math.min(1e9,Math.round((p.minimum+p.increment)*SCALE)/SCALE);
+  const queued=d.lists.flatMap(l=>l.lines).filter(i=>i.productId===p.id).reduce((sum,i)=>sum+(i.checked?Math.max(i.planned,i.actual):i.planned),0);
+  return {product:p,amount:Math.max(0,Math.round((Math.max(p.increment,target-p.quantity)-queued)*SCALE)/SCALE)};
+ }).filter(x=>x.amount>0).sort((a,b)=>a.product.name.localeCompare(b.product.name));
+}
+export function shoppingReview(d:Data,listId:string){
+ const l=d.lists.find(l=>l.id===listId);if(!l)throw Error('Shopping list not found.');
+ const collected=l.lines.filter(i=>i.checked&&i.actual>0);
+ const changes:Change[]=[];
+ for(const i of collected){
+  if(i.productId===null)continue;
+  const p=d.products.find(p=>p.id===i.productId);if(!p)throw Error('A linked product is missing.');
+  const old=changes.find(c=>c.productId===p.id);
+  if(old)old.after=add(old.after,i.actual);
+  else changes.push({productId:p.id,name:p.name,before:p.quantity,after:add(p.quantity,i.actual)});
+ }
+ const remaining=l.lines.flatMap(i=>{
+  if(!i.checked||i.actual<=0)return [{...i,checked:false,actual:0}];
+  const left=Math.max(0,Math.round((i.planned-i.actual)*SCALE)/SCALE);
+  return left>0?[{...i,planned:left,actual:0,checked:false}]:[];
+ });
+ return {list:l,collected,changes,remaining};
+}
+export function finishShopping(d:Data,listId:string,operationId:string=uid()):Data{
+ if(d.events.some(e=>e.id===operationId))return d;
+ const review=shoppingReview(d,listId);if(!review.collected.length)throw Error('Collect at least one item first.');
+ const next={...d,products:d.products.map(p=>{const c=review.changes.find(c=>c.productId===p.id);return c?{...p,quantity:c.after}:p}),lists:d.lists.map(l=>l.id===listId?{...l,lines:review.remaining}:l),events:[{id:operationId,householdId:d.householdId,actorId:d.actorId,timestamp:new Date().toISOString(),type:'shopping' as const,label:review.list.name+' · '+review.collected.length+' purchased item'+(review.collected.length===1?'':'s'),changes:review.changes},...d.events]};
+ return validate(next);
 }
