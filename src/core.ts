@@ -1,11 +1,11 @@
-export const VERSION = '0.2.0';
+export const VERSION = '0.3.0';
 export const SCHEMA = 1;
 export const SCALE = 1000; // fixed-point inventory quantities, up to 3 decimal places
 export const DEFAULT_MODULES = ['health','categories','meals'] as const;
 export type Module = typeof DEFAULT_MODULES[number];
 export type Category = {id:string; name:string; icon:string; householdId:string};
 export type Product = {id:string; householdId:string; categoryId:string; name:string; quantity:number; minimum:number; increment:number; unit:string; expiry:string; brand:string; barcode:string; notes:string};
-export type Ingredient = {id:string; productId:string|null; name:string; quantity:number; optional:boolean};
+export type Ingredient = {id:string; productId:string|null; name:string; quantity:number; optional:boolean; unit?:string};
 export type Recipe = {id:string; householdId:string; name:string; servings:number; ingredients:Ingredient[]; notes:string};
 export type ShoppingLine = {id:string; productId:string|null; name:string; planned:number; actual:number; checked:boolean};
 export type ShoppingList = {id:string; householdId:string; name:string; lines:ShoppingLine[]};
@@ -20,7 +20,7 @@ export function counts(products:Product[]){return products.reduce((a,p)=>{a[stat
 export const DEFAULT_CATEGORIES=[['Fridge','refrigerator'],['Freezer','snowflake'],['Food Cupboard (Essential)','archive'],['Food Cupboard (Non-Essential)','cookie'],['Kitchen Cleaning','spray'],['Bathroom Cleaning','bath'],['Laundry','laundry'],['Toiletries','droplets']];
 export function initial():Data {const householdId=uid();return {schema:1,householdId,actorId:uid(),categories:DEFAULT_CATEGORIES.map(([name,icon])=>({id:uid(),householdId,name,icon})),products:[],recipes:[],lists:[],events:[],modules:[...DEFAULT_MODULES]};}
 export function recordStock(d:Data,id:string,next:number,operationId=uid()):Data {if(d.events.some(e=>e.id===operationId))return d;next=quantity(next);const p=d.products.find(x=>x.id===id);if(!p)throw Error('Product not found.');if(p.quantity===next)return d;return {...d,products:d.products.map(x=>x.id===id?{...x,quantity:next}:x),events:[{id:operationId,householdId:d.householdId,actorId:d.actorId,timestamp:new Date().toISOString(),type:'stock',label:p.name,changes:[{productId:id,name:p.name,before:p.quantity,after:next}]},...d.events]};}
-export function undo(d:Data,eventId:string,operationId=uid()):Data {if(d.events.some(e=>e.id===operationId))return d;const e=d.events.find(x=>x.id===eventId);if(!e||e.type==='undo'||d.events.some(x=>x.reverses===eventId))throw Error('This change cannot be reversed again.');const changes=e.changes.map(c=>{const p=d.products.find(x=>x.id===c.productId);if(!p)throw Error('A product was deleted.');return {productId:p.id,name:p.name,before:p.quantity,after:add(p.quantity,c.before-c.after)};});return {...d,products:d.products.map(p=>{const c=changes.find(x=>x.productId===p.id);return c?{...p,quantity:c.after}:p}),events:[{id:operationId,householdId:d.householdId,actorId:d.actorId,timestamp:new Date().toISOString(),type:'undo',label:`Undo: ${e.label}`,changes,reverses:e.id},...d.events]};}
+export function undo(d:Data,eventId:string,operationId=uid()):Data {if(d.events.some(e=>e.id===operationId))return d;const e=d.events.find(x=>x.id===eventId);if(!e||!e.changes.length||e.type==='undo'||d.events.some(x=>x.reverses===eventId))throw Error('This change cannot be reversed again.');const changes=e.changes.map(c=>{const p=d.products.find(x=>x.id===c.productId);if(!p)throw Error('A product was deleted.');return {productId:p.id,name:p.name,before:p.quantity,after:add(p.quantity,c.before-c.after)};});return {...d,products:d.products.map(p=>{const c=changes.find(x=>x.productId===p.id);return c?{...p,quantity:c.after}:p}),events:[{id:operationId,householdId:d.householdId,actorId:d.actorId,timestamp:new Date().toISOString(),type:'undo',label:`Undo: ${e.label}`,changes,reverses:e.id},...d.events]};}
 export function putProduct(d:Data,p:Product):Data {const clean={...p,name:p.name.trim(),quantity:quantity(p.quantity),minimum:quantity(p.minimum),increment:quantity(p.increment)};if(!clean.name||!clean.increment||p.householdId!==d.householdId||!d.categories.some(c=>c.id===p.categoryId))throw Error('Enter a name, category and positive adjustment amount.');const old=d.products.find(x=>x.id===p.id);if(old){const changed=recordStock(d,p.id,clean.quantity);return {...changed,products:changed.products.map(x=>x.id===p.id?clean:x)};}return {...d,products:[...d.products,clean]};}
 export function removeProduct(d:Data,id:string):Data {if(d.recipes.some(r=>r.ingredients.some(i=>i.productId===id))||d.lists.some(l=>l.lines.some(i=>i.productId===id)))throw Error('Remove recipe and shopping links first.');return {...d,products:d.products.filter(p=>p.id!==id)};}
 export function removeCategory(d:Data,id:string):Data {if(d.products.some(p=>p.categoryId===id))throw Error('Move or delete the products in this category first.');return {...d,categories:d.categories.filter(c=>c.id!==id)};}
@@ -36,9 +36,9 @@ export function validate(value:unknown):Data {
  const refs=new Set(d.categories.map(c=>c.id));
  if(!Array.isArray(d.products)||!d.products.every(p=>scoped(p)&&nonempty(p.name)&&refs.has(p.categoryId)&&validQty(p.quantity)&&validQty(p.minimum)&&validQty(p.increment)&&p.increment>0&&[p.unit,p.expiry,p.brand,p.barcode,p.notes].every(str))||!unique(d.products))throw Error('Invalid products.');
  const productIds=new Set(d.products.map(p=>p.id));
- if(!Array.isArray(d.recipes)||!d.recipes.every(r=>scoped(r)&&nonempty(r.name)&&Number.isInteger(r.servings)&&r.servings>0&&str(r.notes)&&Array.isArray(r.ingredients)&&r.ingredients.every(i=>obj(i)&&nonempty(i.id)&&nonempty(i.name)&&(i.productId===null||productIds.has(i.productId))&&validQty(i.quantity)&&i.quantity>0&&typeof i.optional==='boolean')&&unique(r.ingredients))||!unique(d.recipes))throw Error('Invalid recipes.');
+ if(!Array.isArray(d.recipes)||!d.recipes.every(r=>scoped(r)&&nonempty(r.name)&&Number.isInteger(r.servings)&&r.servings>0&&str(r.notes)&&Array.isArray(r.ingredients)&&r.ingredients.every(i=>obj(i)&&nonempty(i.id)&&nonempty(i.name)&&(i.productId===null||productIds.has(i.productId))&&validQty(i.quantity)&&i.quantity>0&&typeof i.optional==='boolean'&&(i.unit===undefined||str(i.unit)))&&unique(r.ingredients))||!unique(d.recipes))throw Error('Invalid recipes.');
  if(!Array.isArray(d.lists)||!d.lists.every(l=>scoped(l)&&nonempty(l.name)&&Array.isArray(l.lines)&&l.lines.every(i=>obj(i)&&nonempty(i.id)&&nonempty(i.name)&&(i.productId===null||productIds.has(i.productId))&&validQty(i.planned)&&i.planned>0&&validQty(i.actual)&&typeof i.checked==='boolean')&&unique(l.lines))||!unique(d.lists))throw Error('Invalid shopping lists.');
- if(!Array.isArray(d.events)||!d.events.every(e=>scoped(e)&&nonempty(e.actorId)&&str(e.timestamp)&&Number.isFinite(Date.parse(e.timestamp))&&['stock','meal','shopping','undo'].includes(e.type)&&str(e.label)&&(e.reverses===undefined||str(e.reverses))&&Array.isArray(e.changes)&&e.changes.length>0&&e.changes.every(c=>obj(c)&&nonempty(c.productId)&&str(c.name)&&validQty(c.before)&&validQty(c.after))&&new Set(e.changes.map(c=>c.productId)).size===e.changes.length)||!unique(d.events))throw Error('Invalid activity history.');
+ if(!Array.isArray(d.events)||!d.events.every(e=>scoped(e)&&nonempty(e.actorId)&&str(e.timestamp)&&Number.isFinite(Date.parse(e.timestamp))&&['stock','meal','shopping','undo'].includes(e.type)&&str(e.label)&&(e.reverses===undefined||str(e.reverses))&&Array.isArray(e.changes)&&(e.changes.length>0||e.type==='meal')&&e.changes.every(c=>obj(c)&&nonempty(c.productId)&&str(c.name)&&validQty(c.before)&&validQty(c.after))&&new Set(e.changes.map(c=>c.productId)).size===e.changes.length)||!unique(d.events))throw Error('Invalid activity history.');
  const reversed=d.events.filter(e=>e.reverses);if(new Set(reversed.map(e=>e.reverses)).size!==reversed.length||reversed.some(e=>e.type!=='undo'||!d.events.some(x=>x.id===e.reverses&&x.type!=='undo')))throw Error('Invalid undo history.');
  if(!Array.isArray(d.modules)||d.modules.some(x=>!DEFAULT_MODULES.includes(x))||new Set(d.modules).size!==d.modules.length)throw Error('Invalid dashboard settings.');
  if(d.expiryWarningDays!==undefined&&(!Number.isInteger(d.expiryWarningDays)||d.expiryWarningDays<0||d.expiryWarningDays>30))throw Error('Invalid expiry warning period.');
@@ -68,4 +68,57 @@ export function reorderCategory(d:Data,id:string,target:number):Data{
  if(from===target)return d;
  const categories=[...d.categories];const [item]=categories.splice(from,1);categories.splice(target,0,item);
  return {...d,categories};
+}
+
+export function putRecipe(d:Data,r:Recipe):Data{
+ const clean={...r,name:r.name.trim(),notes:r.notes.trim(),ingredients:r.ingredients.map(i=>({...i,name:i.name.trim(),quantity:quantity(i.quantity),...(i.unit!==undefined?{unit:i.unit.trim()}:{})}))};
+ if(clean.householdId!==d.householdId||!clean.name||!Number.isSafeInteger(clean.servings)||clean.servings<1||clean.servings>1000||!clean.ingredients.length||clean.ingredients.some(i=>!i.name||i.quantity<=0||(i.productId!==null&&!d.products.some(p=>p.id===i.productId))))throw Error('Enter a recipe name, 1–1000 base servings and valid ingredients.');
+ const next={...d,recipes:d.recipes.some(x=>x.id===r.id)?d.recipes.map(x=>x.id===r.id?clean:x):[...d.recipes,clean]};
+ return validate(next);
+}
+export function removeRecipe(d:Data,id:string):Data{return {...d,recipes:d.recipes.filter(r=>r.id!==id)}}
+export type MealNeed={productId:string|null;name:string;unit:string;needed:number;available:number|null;missing:number;ingredientIds:string[]};
+export function mealPlan(d:Data,r:Recipe,servings=r.servings,selectedOptional:string[]=[]){
+ if(!Number.isSafeInteger(servings)||servings<1||servings>1000||!Number.isSafeInteger(r.servings)||r.servings<1)throw Error('Choose 1–1000 servings.');
+ const groups=new Map<string,{productId:string|null;name:string;unit:string;base:number;ingredientIds:string[]}>();
+ for(const i of r.ingredients){
+  if(i.optional&&!selectedOptional.includes(i.id))continue;
+  const p=i.productId===null?undefined:d.products.find(p=>p.id===i.productId);
+  if(i.productId!==null&&!p)throw Error('A linked product is missing.');
+  const name=p?.name??i.name,unit=p?.unit??i.unit??'';
+  const key=p?'p:'+p.id:'e:'+JSON.stringify([name.trim().toLowerCase(),unit.trim().toLowerCase()]);
+  const prev=groups.get(key);
+  if(prev){prev.base=add(prev.base,i.quantity);prev.ingredientIds.push(i.id)}
+  else groups.set(key,{productId:i.productId,name,unit,base:i.quantity,ingredientIds:[i.id]});
+ }
+ const needs:MealNeed[]=Array.from(groups.values()).map(g=>{
+  const needed=quantity(Math.max(1,Math.round(Math.round(g.base*SCALE)*servings/r.servings))/SCALE);
+  const available=g.productId===null?null:d.products.find(p=>p.id===g.productId)!.quantity;
+  return {productId:g.productId,name:g.name,unit:g.unit,needed,available,missing:available===null?needed:Math.max(0,Math.round((needed-available)*SCALE)/SCALE),ingredientIds:g.ingredientIds}
+ });
+ const tracked=needs.filter(n=>n.productId!==null),extras=needs.filter(n=>n.productId===null);
+ return {needs,tracked,extras,shortages:tracked.filter(n=>n.missing>0),ready:tracked.every(n=>n.missing===0)&&extras.length===0};
+}
+export function cookMeal(d:Data,id:string,servings:number,selectedOptional:string[],confirmedExtras:boolean,operationId=uid()):Data{
+ if(d.events.some(e=>e.id===operationId))return d;
+ const r=d.recipes.find(r=>r.id===id);if(!r)throw Error('Recipe not found.');
+ const plan=mealPlan(d,r,servings,selectedOptional);
+ if(plan.shortages.length)throw Error('Not enough stock. Review ingredients before cooking.');
+ if(plan.extras.length&&!confirmedExtras)throw Error('Confirm that the separate ingredients are available.');
+ const changes=plan.tracked.map(n=>({productId:n.productId!,name:n.name,before:n.available!,after:add(n.available!,-n.needed)}));
+ return {...d,products:d.products.map(p=>{const c=changes.find(c=>c.productId===p.id);return c?{...p,quantity:c.after}:p}),events:[{id:operationId,householdId:d.householdId,actorId:d.actorId,timestamp:new Date().toISOString(),type:'meal',label:r.name+' · '+servings+' serving'+(servings===1?'':'s'),changes},...d.events]};
+}
+export function queueMealShortages(d:Data,id:string,servings:number,selectedOptional:string[]=[]):Data{
+ const r=d.recipes.find(r=>r.id===id);if(!r)throw Error('Recipe not found.');
+ const plan=mealPlan(d,r,servings,selectedOptional),items=[...plan.shortages,...plan.extras];
+ if(!items.length)return d;
+ const existing=d.lists.find(l=>l.name==='Recipe shopping');
+ const list:ShoppingList=existing?{...existing,lines:existing.lines.map(l=>({...l}))}:{id:uid(),householdId:d.householdId,name:'Recipe shopping',lines:[]};
+ for(const n of items){
+  const name=n.productId===null&&n.unit?n.name+' ('+n.unit+')':n.name;
+  const old=list.lines.find(l=>!l.checked&&(n.productId!==null?l.productId===n.productId:l.productId===null&&l.name.toLowerCase()===name.toLowerCase()));
+  if(old){old.planned=Math.max(old.planned,n.missing)}
+  else list.lines.push({id:uid(),productId:n.productId,name,planned:n.missing,actual:0,checked:false});
+ }
+ return {...d,lists:existing?d.lists.map(l=>l.id===existing.id?list:l):[...d.lists,list]};
 }
