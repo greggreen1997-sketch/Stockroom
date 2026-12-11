@@ -84,3 +84,22 @@ textarea:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .shop-connection{display:flex;align-items:center;gap:6px}.shop-connection svg{width:16px;height:16px;color:var(--blue)}
 .shop-success{display:grid;gap:16px;text-align:center;justify-items:center}.shop-success>svg{width:48px;height:48px;color:var(--green)}.shop-success .meal-filters{width:100%}
 @media(max-width:360px){.shop-plan-row{gap:3px}.shop-plan-row .square{width:32px;min-width:32px}.shop-plan-row .ingredient-remove{min-width:32px;width:32px}}
+
+/* Local reminders: GMG tokens, compact home controls and accessible switches. */
+.home-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.reminder-bell{position:relative;background:var(--charcoal)}
+.reminder-badge{position:absolute;top:-6px;right:-5px;min-width:20px;height:20px;padding:0 4px;display:grid;place-items:center;border-radius:var(--full);background:var(--blue);color:var(--black);font-size:10px;font-weight:700;border:1px solid var(--black)}
+.fields .reminder-toggle{display:flex;align-items:center;gap:10px;min-height:44px;color:var(--white)}
+.reminder-toggle>svg,.reminder-title>svg{color:var(--blue)}
+.reminder-toggle>span{flex:1;min-width:0}.reminder-toggle strong{font-size:14px;font-weight:600}
+.reminder-toggle small{margin-top:4px}
+input.switch[type=checkbox]{appearance:none;-webkit-appearance:none;width:46px;min-width:46px;height:28px;min-height:28px;border-radius:var(--full);border:1px solid var(--steel);padding:0;background:var(--graphite);position:relative;cursor:pointer;transition:background var(--select)}
+input.switch[type=checkbox]::after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:var(--full);background:var(--silver);transition:transform var(--select),background var(--select)}
+input.switch[type=checkbox]:checked{background:var(--blue);border-color:var(--blue)}
+input.switch[type=checkbox]:checked::after{transform:translateX(18px);background:var(--black)}
+input.switch:disabled{opacity:.45;cursor:default}
+.reminder-title{display:flex;align-items:center;gap:8px}.reminder-title.out>svg{color:var(--red)}.reminder-title.low>svg{color:var(--amber)}
+.reminder-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stock-check-button{color:var(--blue);background:var(--charcoal)}
+.has-two-alerts .health{gap:4px}.has-two-alerts .ring{width:94px}.has-two-alerts .category-tile{padding:4px}.has-two-alerts .meal-summary{padding:6px 10px}.has-two-alerts .expiry-summary{min-height:44px;padding:5px 10px}
+@media(max-width:350px){.home-actions{gap:4px}.home .header h1{font-size:24px}}

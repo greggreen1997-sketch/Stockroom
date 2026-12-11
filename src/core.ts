@@ -1,4 +1,4 @@
-export const VERSION = '0.4.0';
+export const VERSION = '0.5.0';
 export const SCHEMA = 1;
 export const SCALE = 1000; // fixed-point inventory quantities, up to 3 decimal places
 export const DEFAULT_MODULES = ['health','categories','meals'] as const;
@@ -11,7 +11,8 @@ export type ShoppingLine = {id:string; productId:string|null; name:string; plann
 export type ShoppingList = {id:string; householdId:string; name:string; lines:ShoppingLine[]};
 export type Change = {productId:string; name:string; before:number; after:number};
 export type Event = {id:string; householdId:string; actorId:string; timestamp:string; type:'stock'|'meal'|'shopping'|'undo'; label:string; changes:Change[]; reverses?:string};
-export type Data = {schema:1; householdId:string; actorId:string; categories:Category[]; products:Product[]; recipes:Recipe[]; lists:ShoppingList[]; events:Event[]; modules:Module[]; expiryWarningDays?:number};
+export type ReminderPreferences={stock:boolean;frequency:number;time:string;soon:boolean;expired:boolean;badge:boolean;anchor:string;lastChecked:string|null;stockSnooze:number;holds:{key:string;until:number|null}[]};
+export type Data = {schema:1; householdId:string; actorId:string; categories:Category[]; products:Product[]; recipes:Recipe[]; lists:ShoppingList[]; events:Event[]; modules:Module[]; expiryWarningDays?:number; reminders?:ReminderPreferences};
 export const uid=()=>globalThis.crypto.randomUUID();
 export function quantity(n:number):number {if(!Number.isFinite(n)||n<0||n>1e9||Math.abs(n*SCALE-Math.round(n*SCALE))>0.0001)throw Error('Use a non-negative quantity with up to three decimal places.');return Math.round(n*SCALE)/SCALE;}
 export const add=(a:number,b:number)=>quantity((Math.round(a*SCALE)+Math.round(b*SCALE))/SCALE);
@@ -42,6 +43,7 @@ export function validate(value:unknown):Data {
  const reversed=d.events.filter(e=>e.reverses);if(new Set(reversed.map(e=>e.reverses)).size!==reversed.length||reversed.some(e=>e.type!=='undo'||!d.events.some(x=>x.id===e.reverses&&x.type!=='undo')))throw Error('Invalid undo history.');
  if(!Array.isArray(d.modules)||d.modules.some(x=>!DEFAULT_MODULES.includes(x))||new Set(d.modules).size!==d.modules.length)throw Error('Invalid dashboard settings.');
  if(d.expiryWarningDays!==undefined&&(!Number.isInteger(d.expiryWarningDays)||d.expiryWarningDays<0||d.expiryWarningDays>30))throw Error('Invalid expiry warning period.');
+ if(d.reminders!==undefined&&!validReminderPreferences(d.reminders))throw Error('Invalid notification preferences.');
  return structuredClone(d);
 }
 export function exportBackup(d:Data){return JSON.stringify({app:'Stockroom',version:VERSION,exportedAt:new Date().toISOString(),data:validate(d)},null,2);}
@@ -208,4 +210,56 @@ export function finishShopping(d:Data,listId:string,operationId:string=uid()):Da
  const review=shoppingReview(d,listId);if(!review.collected.length)throw Error('Collect at least one item first.');
  const next={...d,products:d.products.map(p=>{const c=review.changes.find(c=>c.productId===p.id);return c?{...p,quantity:c.after}:p}),lists:d.lists.map(l=>l.id===listId?{...l,lines:review.remaining}:l),events:[{id:operationId,householdId:d.householdId,actorId:d.actorId,timestamp:new Date().toISOString(),type:'shopping' as const,label:review.list.name+' · '+review.collected.length+' purchased item'+(review.collected.length===1?'':'s'),changes:review.changes},...d.events]};
  return validate(next);
+}
+
+export const REMINDER_FREQUENCIES=[1,2,3,7,14,30];
+export function reminderPreferences(d:Data,now=new Date()):ReminderPreferences{
+ return d.reminders??{stock:false,frequency:7,time:'18:00',soon:false,expired:false,badge:false,anchor:localDate(now),lastChecked:null,stockSnooze:0,holds:[]};
+}
+function validReminderPreferences(p:unknown):boolean{
+ if(!obj(p))return false;
+ const date=(v:unknown)=>str(v)&&calendarDay(v)!==null;
+ const instant=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=8640000000000000;
+ return [p.stock,p.soon,p.expired,p.badge].every(v=>typeof v==='boolean')&&typeof p.frequency==='number'&&REMINDER_FREQUENCIES.includes(p.frequency)&&str(p.time)&&/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(p.time)&&date(p.anchor)&&(p.lastChecked===null||date(p.lastChecked))&&instant(p.stockSnooze)&&Array.isArray(p.holds)&&p.holds.every(h=>obj(h)&&nonempty(h.key)&&(h.until===null||instant(h.until)))&&new Set(p.holds.map(h=>h.key)).size===p.holds.length;
+}
+export function updateReminderPreferences(d:Data,patch:Partial<Pick<ReminderPreferences,'stock'|'frequency'|'time'|'soon'|'expired'|'badge'>>,now=new Date()):Data{
+ const old=reminderPreferences(d,now),next={...old,...patch};
+ if(patch.stock===true&&!old.stock){next.anchor=localDate(now);next.stockSnooze=0}
+ if(patch.stock===false||patch.frequency!==undefined||patch.time!==undefined)next.stockSnooze=0;
+ if(!validReminderPreferences(next))throw Error('Invalid notification preferences.');
+ return {...d,reminders:next};
+}
+export function reminderState(d:Data,now=new Date()){
+ const prefs=reminderPreferences(d,now);
+ const day=calendarDay(prefs.anchor)!+prefs.frequency;
+ const dueDate=new Date(day*86400000).toISOString().slice(0,10);
+ const due=localDate(now)>dueDate||(localDate(now)===dueDate&&now.getHours()*60+now.getMinutes()>=Number(prefs.time.slice(0,2))*60+Number(prefs.time.slice(3)));
+ const stock=prefs.stock&&due&&now.getTime()>=prefs.stockSnooze;
+ const expiry=expiryAlerts(d.products,d.expiryWarningDays??DEFAULT_EXPIRY_WARNING_DAYS,localDate(now)).flatMap(a=>{
+  const kind=a.remaining<0?'expired':'soon';
+  if(!prefs[kind])return [];
+  const key=JSON.stringify([a.product.id,a.product.expiry,kind]);
+  const hold=prefs.holds.find(h=>h.key===key);
+  if(hold&&(hold.until===null||hold.until>now.getTime()))return [];
+  return [{...a,kind,key}];
+ });
+ const soon=expiry.filter(a=>a.kind==='soon'),expired=expiry.filter(a=>a.kind==='expired');
+ return {prefs,dueDate,stock,soon,expired,count:Number(stock)+soon.length+expired.length};
+}
+export function resolveStockReminder(d:Data,action:'checked'|'snooze'|'dismiss',now=new Date()):Data{
+ const p=reminderPreferences(d,now);
+ if(action==='snooze')return {...d,reminders:{...p,stockSnooze:now.getTime()+86400000}};
+ return {...d,reminders:{...p,anchor:localDate(now),stockSnooze:0,lastChecked:action==='checked'?localDate(now):p.lastChecked}};
+}
+export function resolveExpiryReminder(d:Data,kind:'soon'|'expired',action:'snooze'|'dismiss',now=new Date()):Data{
+ const state=reminderState(d,now),keys=new Set(state[kind].map(a=>a.key));
+ if(!keys.size)return d;
+ return {...d,reminders:{...state.prefs,holds:[...state.prefs.holds.filter(h=>!keys.has(h.key)),...Array.from(keys,key=>({key,until:action==='dismiss'?null:now.getTime()+86400000}))]}};
+}
+/** Remove obsolete holds when a product is deleted, used up or its expiry changes. */
+export function reconcileReminders(d:Data):Data{
+ if(!d.reminders?.holds.length)return d;
+ const keys=new Set(d.products.filter(p=>p.quantity>0&&calendarDay(p.expiry)!==null).flatMap(p=>['soon','expired'].map(k=>JSON.stringify([p.id,p.expiry,k]))));
+ const holds=d.reminders.holds.filter(h=>keys.has(h.key));
+ return holds.length===d.reminders.holds.length?d:{...d,reminders:{...d.reminders,holds}};
 }

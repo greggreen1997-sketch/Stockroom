@@ -1,4 +1,4 @@
-# Stockroom · v0.1.0 development foundations
+# Stockroom · v0.5.0 local reminders
 
 GMG Solutions | Personal inventory PWA | **Development source, not v1.0**
 
@@ -11,9 +11,9 @@ This milestone uses React, TypeScript, Vite, IndexedDB, Lucide and locally bundl
 - Product creation, editing, search, status filters, sorting, exact/fractional quantity and plus/minus adjustments; optional text details.
 - Versioned IndexedDB data model and validated JSON export/restore. Local stock adjustment history and inverse-delta undo.
 - PWA manifest and generated content-hashed offline service worker. The update flow is modelled on Budget Buddy 2.0.1: waiting worker, in-app alert, settings indicator, release notes, pre-update backup recommendation, explicit activation and reload.
-- GitHub Actions Pages build/deployment workflow and 13 domain tests.
+- GitHub Actions Pages build/deployment workflow and automated domain tests.
 
-Meals and shopping screens are placeholders; their full workflows, import from Notion, expiry/batch handling, photo capture, scanner, and the remaining refinements will come later. This is a single-device, single-active-window development build, not a shared service. Do not put important live inventory data into it until the browser tests and recovery checks are complete. No Notion data is included.
+Inventory, meals, intelligent ingredient matching, shopping and local notification preferences are implemented. Local reminders use the device calendar and refresh on opening, focus and while running. Optional icon badges require browser support and permission; scheduled background push requires a future server. Import from Notion, batch expiry handling, photo capture, scanner and remaining refinements will come later. This is a single-device, single-active-window development build, not a shared service. Do not put important live inventory data into it until the browser tests and recovery checks are complete. No Notion data is included.
 
 ## Local development on Mac
 
